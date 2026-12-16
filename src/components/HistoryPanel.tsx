@@ -1,10 +1,19 @@
 import React from 'react';
+import type { User } from 'firebase/auth';
 import { formatRelativeTimeMs, formatRM } from '../lib/formatters';
 import type { ShiftClosingRecord } from '../types/kiraan';
 
 interface HistoryPanelProps {
   records: ShiftClosingRecord[];
   stallName: string;
+  user: User | null;
+  authReady: boolean;
+  isAuthLoading: boolean;
+  isSyncingLocal: boolean;
+  localPendingCount: number;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onImportLocal: () => void;
   onDeleteRecord: (id: string) => void;
   onOpenSettings: () => void;
 }
@@ -12,6 +21,14 @@ interface HistoryPanelProps {
 export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   records,
   stallName,
+  user,
+  authReady,
+  isAuthLoading,
+  isSyncingLocal,
+  localPendingCount,
+  onSignIn,
+  onSignOut,
+  onImportLocal,
   onDeleteRecord,
   onOpenSettings,
 }) => {
@@ -21,8 +38,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Stall Profile Card */}
-      <section className="bg-surface-container-lowest rounded-xl border border-outline-variant p-4">
+      {/* Stall Profile & Cloud Sync Card */}
+      <section className="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
@@ -30,7 +47,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               <span className="truncate">{stallName}</span>
             </div>
             <p className="text-xs text-on-surface-variant mt-1">
-              Rekod kiraan disimpan terus di pelayar peranti ini.
+              {user
+                ? `Disegerak ke awan sebagai ${user.displayName || user.email || 'Akaun Google'}.`
+                : 'Rekod disimpan di peranti ini. Log masuk Google untuk segerak ke awan.'}
             </p>
           </div>
           <button
@@ -42,6 +61,59 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             Tetapan
           </button>
         </div>
+
+        <div className="pt-2.5 border-t border-outline-variant/60 flex items-center justify-between gap-2">
+          {!authReady ? (
+            <span className="text-xs text-on-surface-variant">Menyemak sesi akaun...</span>
+          ) : user ? (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-secondary-container text-on-secondary-container shrink-0">
+                  <span className="material-symbols-outlined text-[14px]">cloud_done</span>
+                </span>
+                <span className="text-xs font-medium text-on-surface truncate">
+                  {user.email || user.displayName}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onSignOut}
+                disabled={isAuthLoading}
+                className="min-h-[32px] px-2.5 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-error hover:bg-surface-container transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                Log Keluar
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onSignIn}
+              disabled={isAuthLoading}
+              className="w-full min-h-[40px] px-3 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-variant text-xs font-semibold text-on-surface flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[18px] text-primary">
+                cloud_sync
+              </span>
+              <span>{isAuthLoading ? 'Membuka Google...' : 'Log Masuk Google (Segerak Awan)'}</span>
+            </button>
+          )}
+        </div>
+
+        {user && localPendingCount > 0 && (
+          <div className="bg-primary-fixed/50 border border-primary/20 rounded-lg p-3 flex items-center justify-between gap-3">
+            <p className="text-xs text-on-primary-fixed leading-snug">
+              Ada {localPendingCount} rekod tempatan pada peranti ini.
+            </p>
+            <button
+              type="button"
+              onClick={onImportLocal}
+              disabled={isSyncingLocal}
+              className="min-h-[34px] px-3 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              {isSyncingLocal ? 'Memuat naik...' : 'Muat Naik'}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Ledger Summary KPI */}

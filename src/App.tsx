@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { HistoryPanel } from './components/HistoryPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { Step1Rekod } from './components/Step1Rekod';
 import { Step2Semak } from './components/Step2Semak';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  createShiftClosing,
+  deleteShiftClosing,
+  fetchUserStallSettings,
+  importLocalClosingsToCloud,
+  saveUserStallSettings,
+  subscribeUserShiftClosings,
+} from './lib/firestoreKiraan';
 import {
   computeClosingSummary,
   formatMalayDate,
@@ -69,11 +79,20 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
+
+  // Firebase Auth & Cloud Sync State
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [isSyncingLocal, setIsSyncingLocal] = useState(false);
+  const [hasCloudSettings, setHasCloudSettings] = useState(false);
 
   const [settings, setSettings] = useState<StallSettings>(() => loadLocalSettings());
-  const [records, setRecords] = useState<ShiftClosingRecord[]>(() => loadLocalRecords());
+  const [localRecords, setLocalRecords] = useState<ShiftClosingRecord[]>(() => loadLocalRecords());
+  const [cloudRecords, setCloudRecords] = useState<ShiftClosingRecord[]>([]);
 
-  // Draft values initialized to match the Stitch design reference
+  // Draft values initialized to match the design reference
   const [dateLabel] = useState<string>(() => formatMalayDate(new Date()));
   const [shiftLabel, setShiftLabel] = useState<ShiftLabel>(settings.defaultShift);
   const [qrDraft, setQrDraft] = useState<string>('348.50');
@@ -94,6 +113,69 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
+  // Auth Readiness Gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+      if (!firebaseUser) {
+        setCloudRecords([]);
+        setHasCloudSettings(false);
+        setSettings(loadLocalSettings());
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Firestore Subscriptions & Settings Load (only when authReady && user)
+  const uid = user?.uid ?? null;
+  useEffect(() => {
+    if (!authReady || !uid) return;
+
+    let cancelled = false;
+
+    fetchUserStallSettings(uid)
+      .then((res) => {
+        if (cancelled) return;
+        setHasCloudSettings(res.exists);
+        if (res.settings) {
+          setSettings(res.settings);
+          setOpeningFloatDraft(res.settings.defaultOpeningFloat.toFixed(2));
+          setShiftLabel(res.settings.defaultShift);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+
+    const unsubscribe = subscribeUserShiftClosings(
+      uid,
+      (records) => {
+        if (!cancelled) {
+          setCloudRecords(records);
+        }
+      },
+      (err) => {
+        if (!cancelled) {
+          setFatalError(err);
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [authReady, uid]);
+
+  if (fatalError) {
+    throw fatalError;
+  }
+
+  const activeRecords = user ? cloudRecords : localRecords;
+
   const qrSales = parseCurrencyInput(qrDraft);
   const cashPhysical = parseCurrencyInput(cashDraft);
   const openingFloat = parseCurrencyInput(openingFloatDraft);
@@ -105,6 +187,52 @@ export default function App() {
     expectedCash,
   });
 
+  const handleSignIn = async () => {
+    if (isAuthLoading) return;
+    setIsAuthLoading(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast('Berjaya log masuk dengan Google.');
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('Log masuk dibatalkan.');
+      } else {
+        showToast('Tidak dapat log masuk. Sila cuba lagi.');
+      }
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (isAuthLoading) return;
+    setIsAuthLoading(true);
+    try {
+      await signOut(auth);
+      showToast('Anda telah log keluar.');
+    } catch {
+      showToast('Ralat semasa log keluar.');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleImportLocalToCloud = async () => {
+    if (!user || isSyncingLocal || localRecords.length === 0) return;
+    setIsSyncingLocal(true);
+    try {
+      const count = await importLocalClosingsToCloud(user.uid, localRecords);
+      setLocalRecords([]);
+      saveLocalRecords([]);
+      showToast(`${count} rekod tempatan dimuat naik ke awan.`);
+    } catch (err) {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setIsSyncingLocal(false);
+    }
+  };
+
   const handleContinueToReview = () => {
     setQrDraft(qrSales.toFixed(2));
     setCashDraft(cashPhysical.toFixed(2));
@@ -115,12 +243,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleConfirmClosing = () => {
+  const handleConfirmClosing = async () => {
     if (isSaving) return;
     setIsSaving(true);
     try {
-      const localRecord: ShiftClosingRecord = {
-        id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      const recordData: Omit<ShiftClosingRecord, 'id'> = {
         shiftLabel,
         dateLabel,
         qrSales,
@@ -134,14 +261,27 @@ export default function App() {
         notes: notes.trim() || undefined,
         createdAtMs: Date.now(),
       };
-      setRecords((prev) => {
-        const next = [localRecord, ...prev];
-        saveLocalRecords(next);
-        return next;
-      });
-      showToast('Kiraan berjaya disimpan di peranti ini.');
+
+      if (user) {
+        await createShiftClosing(user.uid, recordData);
+        showToast('Kiraan berjaya disimpan ke Firebase.');
+      } else {
+        const localRecord: ShiftClosingRecord = {
+          ...recordData,
+          id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        };
+        setLocalRecords((prev) => {
+          const next = [localRecord, ...prev];
+          saveLocalRecords(next);
+          return next;
+        });
+        showToast('Kiraan berjaya disimpan di peranti ini.');
+      }
+
       setIsConfirmed(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -159,8 +299,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeleteRecord = (id: string) => {
-    setRecords((prev) => {
+  const handleDeleteRecord = async (id: string) => {
+    if (user) {
+      try {
+        await deleteShiftClosing(user.uid, id);
+        showToast('Rekod kiraan telah dipadam dari awan.');
+      } catch (err) {
+        setFatalError(err instanceof Error ? err : new Error(String(err)));
+      }
+      return;
+    }
+
+    setLocalRecords((prev) => {
       const next = prev.filter((item) => item.id !== id);
       saveLocalRecords(next);
       return next;
@@ -168,13 +318,23 @@ export default function App() {
     showToast('Rekod kiraan telah dipadam.');
   };
 
-  const handleSaveSettings = (next: StallSettings) => {
-    setSettings(next);
-    localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
-    setOpeningFloatDraft(next.defaultOpeningFloat.toFixed(2));
-    setShiftLabel(next.defaultShift);
-    setShowSettingsModal(false);
-    showToast('Tetapan gerai disimpan.');
+  const handleSaveSettings = async (next: StallSettings) => {
+    try {
+      if (user) {
+        await saveUserStallSettings(user.uid, next, hasCloudSettings);
+        setHasCloudSettings(true);
+        showToast('Tetapan gerai disimpan ke Firebase.');
+      } else {
+        localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(next));
+        showToast('Tetapan gerai disimpan.');
+      }
+      setSettings(next);
+      setOpeningFloatDraft(next.defaultOpeningFloat.toFixed(2));
+      setShiftLabel(next.defaultShift);
+      setShowSettingsModal(false);
+    } catch (err) {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    }
   };
 
   return (
@@ -297,7 +457,17 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-2.5">
+            {authReady && !user && (
+              <button
+                type="button"
+                onClick={handleSignIn}
+                disabled={isAuthLoading}
+                className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-white/15 hover:bg-white/25 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {isAuthLoading ? 'Memuat...' : 'Log Masuk Google'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleStartNewCount}
@@ -378,8 +548,16 @@ export default function App() {
             }`}
           >
             <HistoryPanel
-              records={records}
+              records={activeRecords}
               stallName={settings.stallName}
+              user={user}
+              authReady={authReady}
+              isAuthLoading={isAuthLoading}
+              isSyncingLocal={isSyncingLocal}
+              localPendingCount={localRecords.length}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onImportLocal={handleImportLocalToCloud}
               onDeleteRecord={handleDeleteRecord}
               onOpenSettings={() => setShowSettingsModal(true)}
             />

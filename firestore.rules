@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidShiftLabel(val) {
+      return val is string && val in ['Syif Pagi', 'Syif Petang', 'Syif Malam'];
+    }
+
+    function isValidStallSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'stallName',
+          'defaultOpeningFloat',
+          'defaultShift',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'stallName',
+          'defaultOpeningFloat',
+          'defaultShift',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.stallName is string
+        && data.stallName.size() >= 1
+        && data.stallName.size() <= 80
+        && (data.defaultOpeningFloat is int || data.defaultOpeningFloat is float)
+        && data.defaultOpeningFloat >= 0
+        && data.defaultOpeningFloat <= 1000000
+        && isValidShiftLabel(data.defaultShift)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShiftClosing(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'shiftLabel',
+          'dateLabel',
+          'qrSales',
+          'cashPhysical',
+          'openingFloat',
+          'cashSales',
+          'totalSales',
+          'expectedCash',
+          'variance',
+          'status',
+          'createdAtMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'shiftLabel',
+          'dateLabel',
+          'qrSales',
+          'cashPhysical',
+          'openingFloat',
+          'cashSales',
+          'totalSales',
+          'expectedCash',
+          'variance',
+          'status',
+          'notes',
+          'createdAtMs',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidShiftLabel(data.shiftLabel)
+        && data.dateLabel is string
+        && data.dateLabel.size() >= 1
+        && data.dateLabel.size() <= 40
+        && (data.qrSales is int || data.qrSales is float)
+        && data.qrSales >= 0
+        && data.qrSales <= 10000000
+        && (data.cashPhysical is int || data.cashPhysical is float)
+        && data.cashPhysical >= 0
+        && data.cashPhysical <= 10000000
+        && (data.openingFloat is int || data.openingFloat is float)
+        && data.openingFloat >= 0
+        && data.openingFloat <= 1000000
+        && (data.cashSales is int || data.cashSales is float)
+        && data.cashSales >= -1000000
+        && data.cashSales <= 10000000
+        && (data.totalSales is int || data.totalSales is float)
+        && data.totalSales >= -1000000
+        && data.totalSales <= 20000000
+        && (data.expectedCash is int || data.expectedCash is float)
+        && data.expectedCash >= 0
+        && data.expectedCash <= 10000000
+        && (data.variance is int || data.variance is float)
+        && data.variance >= -10000000
+        && data.variance <= 10000000
+        && data.status is string
+        && data.status in ['matched', 'short', 'over']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (data.createdAtMs is int || data.createdAtMs is float)
+        && data.createdAtMs > 0
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /stallSettings/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidStallSettings(incoming())
+        && userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidStallSettings(incoming())
+        && userId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'stallName',
+          'defaultOpeningFloat',
+          'defaultShift',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /shiftClosings/{closingId} {
+      allow get: if isSignedIn()
+        && isValidId(closingId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(closingId)
+        && isValidShiftClosing(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(closingId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

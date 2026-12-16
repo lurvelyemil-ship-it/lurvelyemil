@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "StallSettings": {
+      "title": "StallSettings",
+      "description": "Per-user stall configuration and default shift settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the stall owner."
+        },
+        "stallName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the stall."
+        },
+        "defaultOpeningFloat": {
+          "type": "number",
+          "description": "Default cash drawer opening float in RM."
+        },
+        "defaultShift": {
+          "type": "string",
+          "enum": ["Syif Pagi", "Syif Petang", "Syif Malam"],
+          "description": "Default shift label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "stallName",
+        "defaultOpeningFloat",
+        "defaultShift",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShiftClosing": {
+      "title": "ShiftClosing",
+      "description": "Immutable end-of-shift sales and cash reconciliation record owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the stall owner."
+        },
+        "shiftLabel": {
+          "type": "string",
+          "enum": ["Syif Pagi", "Syif Petang", "Syif Malam"],
+          "description": "Shift label for the closing count."
+        },
+        "dateLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Formatted Malay date label."
+        },
+        "qrSales": {
+          "type": "number",
+          "description": "Total DuitNow QR / e-Wallet sales in RM."
+        },
+        "cashPhysical": {
+          "type": "number",
+          "description": "Physical cash counted in the drawer in RM."
+        },
+        "openingFloat": {
+          "type": "number",
+          "description": "Opening cash float in RM."
+        },
+        "cashSales": {
+          "type": "number",
+          "description": "Net cash sales (cashPhysical - openingFloat) in RM."
+        },
+        "totalSales": {
+          "type": "number",
+          "description": "Combined QR and net cash sales in RM."
+        },
+        "expectedCash": {
+          "type": "number",
+          "description": "Expected cash from POS in RM."
+        },
+        "variance": {
+          "type": "number",
+          "description": "Cash variance (cashSales - expectedCash) in RM."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["matched", "short", "over"],
+          "description": "Reconciliation status."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional operator notes for the shift."
+        },
+        "createdAtMs": {
+          "type": "number",
+          "description": "Client creation epoch milliseconds for display sorting."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "shiftLabel",
+        "dateLabel",
+        "qrSales",
+        "cashPhysical",
+        "openingFloat",
+        "cashSales",
+        "totalSales",
+        "expectedCash",
+        "variance",
+        "status",
+        "createdAtMs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/stallSettings/{userId}": {
+      "schema": { "$ref": "#/entities/StallSettings" },
+      "description": "Per-user stall configuration and default shift settings."
+    },
+    "/shiftClosings/{closingId}": {
+      "schema": { "$ref": "#/entities/ShiftClosing" },
+      "description": "End-of-shift sales and cash reconciliation records owned by a user."
+    }
+  }
+}
