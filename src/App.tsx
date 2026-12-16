@@ -15,8 +15,9 @@ import {
 } from './lib/firestoreKiraan';
 import {
   computeClosingSummary,
-  formatMalayDate,
+  formatDateInputValue,
   parseCurrencyInput,
+  parseDateInputToMalayLabel,
 } from './lib/formatters';
 import type { ShiftClosingRecord, ShiftLabel, StallSettings } from './types/kiraan';
 
@@ -93,7 +94,10 @@ export default function App() {
   const [cloudRecords, setCloudRecords] = useState<ShiftClosingRecord[]>([]);
 
   // Draft values initialized to match the design reference
-  const [dateLabel] = useState<string>(() => formatMalayDate(new Date()));
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(() =>
+    formatDateInputValue(new Date()),
+  );
+  const dateLabel = parseDateInputToMalayLabel(selectedDateIso);
   const [shiftLabel, setShiftLabel] = useState<ShiftLabel>(settings.defaultShift);
   const [qrDraft, setQrDraft] = useState<string>('348.50');
   const [cashDraft, setCashDraft] = useState<string>('412.00');
@@ -288,6 +292,7 @@ export default function App() {
   };
 
   const handleStartNewCount = () => {
+    setSelectedDateIso(formatDateInputValue(new Date()));
     setQrDraft('0.00');
     setCashDraft(settings.defaultOpeningFloat.toFixed(2));
     setOpeningFloatDraft(settings.defaultOpeningFloat.toFixed(2));
@@ -507,11 +512,13 @@ export default function App() {
                 expectedCashDraft={expectedCashDraft}
                 shiftLabel={shiftLabel}
                 dateLabel={dateLabel}
+                selectedDateIso={selectedDateIso}
                 onQrChange={setQrDraft}
                 onCashChange={setCashDraft}
                 onOpeningFloatChange={setOpeningFloatDraft}
                 onExpectedCashChange={setExpectedCashDraft}
                 onShiftChange={setShiftLabel}
+                onDateIsoChange={setSelectedDateIso}
                 onContinue={handleContinueToReview}
               />
             ) : (

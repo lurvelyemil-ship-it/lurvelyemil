@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { formatRelativeTimeMs, formatRM } from '../lib/formatters';
+import {
+  formatDateInputValue,
+  formatRelativeTimeMs,
+  formatRM,
+  groupRecordsByDate,
+  parseDateInputToMalayLabel,
+  parseMalayDateToKey,
+} from '../lib/formatters';
 import type { ShiftClosingRecord } from '../types/kiraan';
 
 interface HistoryPanelProps {
@@ -32,9 +39,21 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   onDeleteRecord,
   onOpenSettings,
 }) => {
-  const totalRecordedSales = records.reduce((sum, rec) => sum + rec.totalSales, 0);
-  const totalQr = records.reduce((sum, rec) => sum + rec.qrSales, 0);
-  const totalCash = records.reduce((sum, rec) => sum + rec.cashSales, 0);
+  const [viewMode, setViewMode] = useState<'daily' | 'shifts'>('daily');
+  const [filterDateIso, setFilterDateIso] = useState<string>('');
+
+  const todayIso = formatDateInputValue(new Date());
+
+  const filteredRecords = useMemo(() => {
+    if (!filterDateIso) return records;
+    return records.filter((rec) => parseMalayDateToKey(rec.dateLabel) === filterDateIso);
+  }, [records, filterDateIso]);
+
+  const dailyGroups = useMemo(() => groupRecordsByDate(filteredRecords), [filteredRecords]);
+
+  const totalRecordedSales = filteredRecords.reduce((sum, rec) => sum + rec.totalSales, 0);
+  const totalQr = filteredRecords.reduce((sum, rec) => sum + rec.qrSales, 0);
+  const totalCash = filteredRecords.reduce((sum, rec) => sum + rec.cashSales, 0);
 
   return (
     <div className="space-y-4">
@@ -118,12 +137,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
       {/* Ledger Summary KPI */}
       <section className="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-on-surface">
-            Ringkasan Rekod Tersimpan
+            {filterDateIso
+              ? `Ringkasan ${parseDateInputToMalayLabel(filterDateIso)}`
+              : 'Ringkasan Rekod Tersimpan'}
           </h3>
-          <span className="text-xs text-on-surface-variant tabular-nums">
-            {records.length} syif
+          <span className="text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
+            {dailyGroups.length} hari · {filteredRecords.length} syif
           </span>
         </div>
 
@@ -149,26 +170,208 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
       </section>
 
-      {/* Shift Records List */}
+      {/* Daily & Shift Records List */}
       <section className="bg-surface-container-lowest rounded-xl border border-outline-variant overflow-hidden">
-        <div className="px-4 py-3 border-b border-outline-variant flex items-center justify-between">
-          <h3 className="font-display text-sm font-bold text-on-surface">Sejarah Kiraan</h3>
-          <span className="text-[11px] text-on-surface-variant">Terkini dahulu</span>
+        <div className="px-4 py-3 border-b border-outline-variant space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-on-surface">Sejarah Kiraan</h3>
+            <div
+              className="inline-flex rounded-lg bg-surface-container-low p-0.5 border border-outline-variant/60"
+              role="tablist"
+              aria-label="Mod paparan sejarah"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'daily'}
+                onClick={() => setViewMode('daily')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'daily'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                Ikut Tarikh
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'shifts'}
+                onClick={() => setViewMode('shifts')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'shifts'
+                    ? 'bg-primary text-on-primary'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                Semua Syif
+              </button>
+            </div>
+          </div>
+
+          {/* Date Filter Bar */}
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="history-date-filter"
+              className="text-[11px] font-medium text-on-surface-variant whitespace-nowrap"
+            >
+              Tapis tarikh:
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="history-date-filter"
+                type="date"
+                aria-label="Tapis sejarah mengikut tarikh"
+                value={filterDateIso}
+                onChange={(e) => setFilterDateIso(e.target.value)}
+                className="bg-surface-container-low border border-outline-variant rounded-lg px-2 py-1 text-xs font-medium text-on-surface focus:border-primary focus:outline-none min-h-[30px]"
+              />
+              {filterDateIso && (
+                <button
+                  type="button"
+                  onClick={() => setFilterDateIso('')}
+                  className="px-2 py-1 min-h-[30px] rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                >
+                  Semua
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
-        {records.length === 0 ? (
+        {filteredRecords.length === 0 ? (
           <div className="p-6 text-center space-y-2">
             <span className="material-symbols-outlined text-[28px] text-outline">
               receipt_long
             </span>
-            <p className="text-sm font-medium text-on-surface">Belum ada rekod ditutup</p>
-            <p className="text-xs text-on-surface-variant">
-              Sahkan kiraan pertama anda untuk melihat sejarah jualan harian di sini.
+            <p className="text-sm font-medium text-on-surface">
+              {filterDateIso
+                ? `Tiada rekod untuk ${parseDateInputToMalayLabel(filterDateIso)}`
+                : 'Belum ada rekod ditutup'}
             </p>
+            <p className="text-xs text-on-surface-variant">
+              {filterDateIso
+                ? 'Pilih tarikh lain atau tekan Semua untuk melihat semua rekod.'
+                : 'Sahkan kiraan pertama anda untuk melihat sejarah jualan harian di sini.'}
+            </p>
+          </div>
+        ) : viewMode === 'daily' ? (
+          <div className="divide-y divide-outline-variant/80 max-h-[460px] overflow-y-auto">
+            {dailyGroups.map((group) => {
+              const isTodayGroup = group.dateKey === todayIso;
+              const dayStatusText =
+                group.status === 'matched'
+                  ? 'Seimbang'
+                  : group.status === 'short'
+                    ? `Short ${formatRM(Math.abs(group.variance))}`
+                    : `Lebih ${formatRM(group.variance)}`;
+              const dayStatusColor =
+                group.status === 'matched'
+                  ? 'text-secondary'
+                  : group.status === 'short'
+                    ? 'text-error'
+                    : 'text-tertiary';
+
+              return (
+                <div key={group.dateKey} className="bg-surface-container-lowest">
+                  {/* Daily Summary Header */}
+                  <div className="px-4 py-3 bg-surface-container-low/80 border-b border-outline-variant/50 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display text-xs font-bold text-on-surface">
+                          {group.dateLabel}
+                        </span>
+                        {isTodayGroup && (
+                          <span className="px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed-variant text-[10px] font-semibold">
+                            Hari Ini
+                          </span>
+                        )}
+                        <span className="text-[11px] text-on-surface-variant tabular-nums">
+                          · {group.records.length} syif
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant tabular-nums">
+                        QR {formatRM(group.qrSales)} · Tunai {formatRM(group.cashSales)}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-display text-sm font-bold text-primary tabular-nums">
+                        {formatRM(group.totalSales)}
+                      </div>
+                      <div className={`text-[11px] font-semibold ${dayStatusColor} tabular-nums`}>
+                        {dayStatusText}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Individual Shifts for This Date */}
+                  <ul className="divide-y divide-outline-variant/40">
+                    {group.records.map((rec) => {
+                      const statusText =
+                        rec.status === 'matched'
+                          ? 'Seimbang'
+                          : rec.status === 'short'
+                            ? `Short ${formatRM(Math.abs(rec.variance))}`
+                            : `Lebih ${formatRM(rec.variance)}`;
+                      const statusColor =
+                        rec.status === 'matched'
+                          ? 'text-secondary'
+                          : rec.status === 'short'
+                            ? 'text-error'
+                            : 'text-tertiary';
+
+                      return (
+                        <li
+                          key={rec.id}
+                          className="px-4 py-3 hover:bg-surface-container-low/40 transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-xs font-semibold text-on-surface">
+                                {rec.shiftLabel}
+                              </div>
+                              <div className="text-[11px] text-on-surface-variant tabular-nums">
+                                QR {formatRM(rec.qrSales)} · Tunai {formatRM(rec.cashSales)}
+                              </div>
+                              {rec.notes && (
+                                <p className="text-xs text-on-surface-variant italic pt-0.5 break-words">
+                                  “{rec.notes}”
+                                </p>
+                              )}
+                              <div className="text-[11px] text-outline tabular-nums pt-0.5">
+                                {formatRelativeTimeMs(rec.createdAtMs)}
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0 space-y-1">
+                              <div className="font-display text-xs font-bold text-on-surface tabular-nums">
+                                {formatRM(rec.totalSales)}
+                              </div>
+                              <div className={`text-[11px] font-semibold ${statusColor} tabular-nums`}>
+                                {statusText}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteRecord(rec.id)}
+                                aria-label={`Padam rekod ${rec.shiftLabel} ${rec.dateLabel}`}
+                                className="text-[11px] text-outline hover:text-error transition-colors cursor-pointer"
+                              >
+                                Padam
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <ul className="divide-y divide-outline-variant/60 max-h-[420px] overflow-y-auto">
-            {records.map((rec) => {
+            {filteredRecords.map((rec) => {
               const statusText =
                 rec.status === 'matched'
                   ? 'Seimbang'

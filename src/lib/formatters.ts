@@ -1,4 +1,4 @@
-import type { ReconciliationStatus } from '../types/kiraan';
+import type { ReconciliationStatus, ShiftClosingRecord } from '../types/kiraan';
 
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -85,6 +85,102 @@ export function formatMalayDate(date: Date): string {
   const month = MALAY_MONTHS[date.getMonth()] ?? 'Dis';
   const year = date.getFullYear();
   return `${day} ${month} ${year}`;
+}
+
+export function formatDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function parseDateInputToMalayLabel(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return formatMalayDate(new Date());
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthName = MALAY_MONTHS[monthIdx];
+  if (!monthName || day < 1 || day > 31) {
+    return formatMalayDate(new Date());
+  }
+  return `${day} ${monthName} ${year}`;
+}
+
+export function parseMalayDateToKey(dateLabel: string): string {
+  const parts = dateLabel.trim().split(/\s+/);
+  if (parts.length === 3) {
+    const dayNum = Number.parseInt(parts[0], 10);
+    const monthIdx = MALAY_MONTHS.findIndex(
+      (m) => m.toLowerCase() === parts[1].toLowerCase(),
+    );
+    const yearNum = Number.parseInt(parts[2], 10);
+    if (Number.isFinite(dayNum) && monthIdx >= 0 && Number.isFinite(yearNum)) {
+      return `${String(yearNum).padStart(4, '0')}-${String(monthIdx + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    }
+  }
+  return dateLabel;
+}
+
+export interface DailySummaryGroup {
+  dateKey: string;
+  dateLabel: string;
+  totalSales: number;
+  qrSales: number;
+  cashSales: number;
+  variance: number;
+  status: ReconciliationStatus;
+  records: ShiftClosingRecord[];
+}
+
+export function groupRecordsByDate(records: ShiftClosingRecord[]): DailySummaryGroup[] {
+  const map = new Map<string, { dateLabel: string; records: ShiftClosingRecord[] }>();
+
+  for (const rec of records) {
+    const key = parseMalayDateToKey(rec.dateLabel);
+    const existing = map.get(key);
+    if (existing) {
+      existing.records.push(rec);
+    } else {
+      map.set(key, {
+        dateLabel: rec.dateLabel,
+        records: [rec],
+      });
+    }
+  }
+
+  const groups: DailySummaryGroup[] = [];
+  for (const [dateKey, entry] of map.entries()) {
+    const sortedRecords = [...entry.records].sort((a, b) => b.createdAtMs - a.createdAtMs);
+    const totalSales = roundMoney(
+      sortedRecords.reduce((sum, r) => sum + r.totalSales, 0),
+    );
+    const qrSales = roundMoney(sortedRecords.reduce((sum, r) => sum + r.qrSales, 0));
+    const cashSales = roundMoney(sortedRecords.reduce((sum, r) => sum + r.cashSales, 0));
+    const variance = roundMoney(sortedRecords.reduce((sum, r) => sum + r.variance, 0));
+    const status: ReconciliationStatus =
+      variance < -0.005 ? 'short' : variance > 0.005 ? 'over' : 'matched';
+
+    groups.push({
+      dateKey,
+      dateLabel: entry.dateLabel,
+      totalSales,
+      qrSales,
+      cashSales,
+      variance,
+      status,
+      records: sortedRecords,
+    });
+  }
+
+  groups.sort((a, b) => {
+    if (a.dateKey !== b.dateKey) {
+      return b.dateKey.localeCompare(a.dateKey);
+    }
+    return (b.records[0]?.createdAtMs ?? 0) - (a.records[0]?.createdAtMs ?? 0);
+  });
+
+  return groups;
 }
 
 export function formatRelativeTimeMs(timestampMs: number): string {

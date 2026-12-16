@@ -145,7 +145,7 @@ export const Step2Semak: React.FC<Step2SemakProps> = ({
             Ringkasan Jualan
           </span>
           <span className="text-[11px] leading-[14px] tracking-[0.03em] font-semibold text-primary bg-primary-fixed px-2.5 py-0.5 rounded-lg whitespace-nowrap">
-            Hari Ini • {shiftLabel}
+            {dateLabel} • {shiftLabel}
           </span>
         </div>
 

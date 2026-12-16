@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { formatRM, parseCurrencyInput, roundMoney, sanitizeDecimalDraft } from '../lib/formatters';
+import {
+  formatDateInputValue,
+  formatRM,
+  parseCurrencyInput,
+  roundMoney,
+  sanitizeDecimalDraft,
+} from '../lib/formatters';
 import type { ShiftLabel } from '../types/kiraan';
 
 interface Step1RekodProps {
@@ -9,11 +15,13 @@ interface Step1RekodProps {
   expectedCashDraft: string;
   shiftLabel: ShiftLabel;
   dateLabel: string;
+  selectedDateIso: string;
   onQrChange: (val: string) => void;
   onCashChange: (val: string) => void;
   onOpeningFloatChange: (val: string) => void;
   onExpectedCashChange: (val: string) => void;
   onShiftChange: (shift: ShiftLabel) => void;
+  onDateIsoChange: (isoDate: string) => void;
   onContinue: () => void;
 }
 
@@ -34,11 +42,13 @@ export const Step1Rekod: React.FC<Step1RekodProps> = ({
   expectedCashDraft,
   shiftLabel,
   dateLabel,
+  selectedDateIso,
   onQrChange,
   onCashChange,
   onOpeningFloatChange,
   onExpectedCashChange,
   onShiftChange,
+  onDateIsoChange,
   onContinue,
 }) => {
   const [showAdvancedDrawerConfig, setShowAdvancedDrawerConfig] = useState(false);
@@ -53,6 +63,8 @@ export const Step1Rekod: React.FC<Step1RekodProps> = ({
     'Syiling (RM)': 0,
   });
 
+  const todayIso = formatDateInputValue(new Date());
+  const isToday = selectedDateIso === todayIso;
   const openingFloatVal = parseCurrencyInput(openingFloatDraft);
   const expectedCashVal = parseCurrencyInput(expectedCashDraft);
 
@@ -87,11 +99,43 @@ export const Step1Rekod: React.FC<Step1RekodProps> = ({
       </div>
 
       {/* Shift & Date Quick Bar */}
-      <div className="flex items-center justify-between gap-2 bg-surface-container-low rounded-xl px-3.5 py-2.5 border border-outline-variant/60">
-        <span className="text-xs font-medium text-on-surface-variant truncate">
-          {dateLabel}
-        </span>
-        <div className="flex items-center gap-1" role="group" aria-label="Pilih Syif">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-surface-container-low rounded-xl px-3.5 py-2.5 border border-outline-variant/60">
+        <div className="flex items-center gap-2 min-w-0">
+          <label
+            htmlFor="kiraan-date-input"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant shrink-0"
+          >
+            <span className="material-symbols-outlined text-[16px] text-primary">
+              calendar_today
+            </span>
+            <span className="sr-only">Tarikh Kiraan</span>
+          </label>
+          <input
+            id="kiraan-date-input"
+            type="date"
+            aria-label="Pilih tarikh kiraan"
+            value={selectedDateIso}
+            onChange={(e) => {
+              if (e.target.value) {
+                onDateIsoChange(e.target.value);
+              }
+            }}
+            className="bg-surface-container-lowest border border-outline-variant rounded-lg px-2 py-1 text-xs font-semibold text-on-surface focus:border-primary focus:outline-none min-h-[32px]"
+          />
+          <span className="text-xs font-medium text-on-surface-variant truncate hidden sm:inline">
+            {dateLabel}
+          </span>
+          {!isToday && (
+            <button
+              type="button"
+              onClick={() => onDateIsoChange(todayIso)}
+              className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Hari Ini
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1 self-start sm:self-auto" role="group" aria-label="Pilih Syif">
           {(['Syif Pagi', 'Syif Petang', 'Syif Malam'] as ShiftLabel[]).map((shift) => {
             const active = shiftLabel === shift;
             return (
